@@ -1,0 +1,919 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PDF Factsheet Splitter</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --navy: #0d1f3c;
+    --navy-mid: #1a3260;
+    --gold: #b89a5a;
+    --gold-light: #d4b87a;
+    --cream: #f7f4ef;
+    --cream-dark: #ede8e0;
+    --text: #1a1a2e;
+    --text-muted: #6b7280;
+    --white: #ffffff;
+    --success: #2d6a4f;
+    --radius: 2px;
+    --font: 'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+  }
+  body {
+    font-family: var(--font);
+    font-weight: 400;
+    background: var(--cream);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    -webkit-font-smoothing: antialiased;
+  }
+  header {
+    background: var(--navy);
+    padding: 24px 48px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 3px solid var(--gold);
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .logo-area { display: flex; align-items: center; gap: 16px; }
+  .logo-mark {
+    width: 36px; height: 36px;
+    display: grid; grid-template-columns: 1fr 1fr; gap: 3px;
+    flex-shrink: 0;
+  }
+  .logo-mark span { background: var(--gold); display: block; }
+  .logo-mark span:nth-child(3) { background: transparent; border: 1.5px solid var(--gold); }
+  .logo-text {
+    color: var(--white); font-size: 19px; font-weight: 500; letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+  .header-tag {
+    font-size: 11px; color: var(--gold);
+    letter-spacing: 0.2em; text-transform: uppercase; font-weight: 500;
+  }
+  main {
+    flex: 1; max-width: 820px;
+    margin: 0 auto; padding: 64px 32px; width: 100%;
+  }
+  .page-title {
+    font-size: 34px; font-weight: 700; color: var(--navy);
+    margin-bottom: 10px; line-height: 1.15; letter-spacing: -0.01em;
+  }
+  .page-subtitle {
+    color: var(--text-muted); font-size: 15px; font-weight: 300;
+    margin-bottom: 44px; max-width: 560px; line-height: 1.6;
+  }
+  .drop-zone {
+    border: 2px dashed var(--cream-dark);
+    border-radius: var(--radius);
+    padding: 56px 40px; text-align: center; cursor: pointer;
+    transition: all 0.25s ease; background: var(--white);
+    position: relative; overflow: hidden;
+  }
+  .drop-zone::before {
+    content: ''; position: absolute; top: 0; left: 0;
+    width: 4px; height: 100%; background: var(--gold);
+    opacity: 0; transition: opacity 0.25s ease;
+  }
+  .drop-zone:hover, .drop-zone.drag-over { border-color: var(--gold); background: #fdfbf7; }
+  .drop-zone:hover::before, .drop-zone.drag-over::before { opacity: 1; }
+  .drop-icon {
+    width: 52px; height: 52px; margin: 0 auto 20px;
+    background: var(--cream-dark); border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    transition: background 0.25s;
+  }
+  .drop-zone:hover .drop-icon { background: #ede5d4; }
+  .drop-icon svg { width: 24px; height: 24px; stroke: var(--navy-mid); }
+  .drop-label { font-size: 17px; font-weight: 500; color: var(--navy); margin-bottom: 6px; }
+  .drop-hint { font-size: 13px; color: var(--text-muted); font-weight: 300; }
+  .drop-hint span { color: var(--gold); font-weight: 500; text-decoration: underline; cursor: pointer; }
+  #file-input { display: none; }
+  .file-loaded {
+    background: var(--white); border: 1px solid var(--cream-dark);
+    border-left: 4px solid var(--gold); border-radius: var(--radius);
+    padding: 20px 24px; display: none; align-items: center; gap: 16px; margin-top: 16px;
+  }
+  .file-loaded.visible { display: flex; }
+  .file-icon {
+    width: 40px; height: 40px; background: var(--navy);
+    border-radius: var(--radius); display: flex; align-items: center;
+    justify-content: center; flex-shrink: 0;
+  }
+  .file-icon svg { width: 20px; height: 20px; stroke: var(--gold); }
+  .file-meta { flex: 1; min-width: 0; }
+  .file-name { font-size: 14px; font-weight: 500; color: var(--navy); word-break: break-all; }
+  .file-size { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+  .file-clear {
+    background: none; border: none; cursor: pointer;
+    color: var(--text-muted); font-size: 20px; line-height: 1;
+    padding: 4px; transition: color 0.2s; font-family: var(--font);
+  }
+  .file-clear:hover { color: var(--text); }
+  .detecting {
+    display: none; margin-top: 14px; font-size: 13px;
+    color: var(--text-muted); align-items: center; gap: 8px;
+  }
+  .detecting.visible { display: flex; }
+  .spinner {
+    width: 14px; height: 14px;
+    border: 2px solid var(--cream-dark); border-top-color: var(--gold);
+    border-radius: 50%; animation: spin 0.7s linear infinite; flex-shrink: 0;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .summary-badge {
+    display: none; margin-top: 14px; padding: 14px 20px;
+    background: var(--white); border: 1px solid var(--cream-dark);
+    border-left: 4px solid var(--navy-mid); border-radius: var(--radius);
+    align-items: center; gap: 16px;
+  }
+  .summary-badge.visible { display: flex; }
+  .summary-icon {
+    width: 36px; height: 36px; background: var(--navy);
+    border-radius: 50%; display: flex; align-items: center;
+    justify-content: center; flex-shrink: 0;
+  }
+  .summary-icon svg { width: 16px; height: 16px; stroke: var(--gold); }
+  .summary-info { flex: 1; }
+  .summary-label {
+    font-size: 10px; letter-spacing: 0.15em;
+    text-transform: uppercase; color: var(--text-muted); font-weight: 500;
+  }
+  .summary-value { font-size: 16px; font-weight: 500; color: var(--navy); margin-top: 2px; }
+  .summary-note { font-size: 12px; color: var(--text-muted); margin-top: 2px; font-weight: 300; }
+  .config-row {
+    display: grid; grid-template-columns: repeat(3, 1fr);
+    gap: 16px; margin-top: 28px;
+  }
+  .config-group.hidden { display: none; }
+  .config-group label {
+    display: block; font-size: 11px; letter-spacing: 0.15em;
+    text-transform: uppercase; color: var(--text-muted);
+    font-weight: 500; margin-bottom: 8px;
+  }
+  .config-group input, .config-group select {
+    width: 100%; background: var(--white); border: 1px solid var(--cream-dark);
+    border-radius: var(--radius); padding: 10px 14px;
+    font-family: var(--font); font-size: 14px; font-weight: 400;
+    color: var(--text); outline: none; transition: border-color 0.2s;
+  }
+  .config-group input:focus, .config-group select:focus { border-color: var(--gold); }
+  .portfolios-preview { margin-top: 30px; display: none; }
+  .portfolios-preview.visible { display: block; }
+  .preview-head {
+    display: flex; align-items: baseline; justify-content: space-between;
+    gap: 12px; margin-bottom: 12px; flex-wrap: wrap;
+  }
+  .preview-label {
+    font-size: 11px; letter-spacing: 0.15em; text-transform: uppercase;
+    color: var(--text-muted); font-weight: 500;
+  }
+  .preview-hint { font-size: 12px; color: var(--text-muted); font-weight: 300; }
+  .btn-text {
+    background: none; border: none; cursor: pointer; padding: 0;
+    font-family: var(--font); font-size: 12px; font-weight: 500;
+    color: var(--gold); text-decoration: underline;
+  }
+  .btn-text:hover { color: var(--navy); }
+  .portfolio-row {
+    background: var(--white); border: 1px solid var(--cream-dark);
+    border-radius: var(--radius); padding: 12px 14px; margin-bottom: 8px;
+    display: grid; grid-template-columns: 74px 1fr; gap: 12px; align-items: center;
+  }
+  .portfolio-row.flagged { border-left: 3px solid var(--gold); }
+  .portfolio-pages {
+    font-size: 11px; color: var(--gold); font-weight: 500;
+    letter-spacing: 0.04em; text-align: right;
+  }
+  .portfolio-name-input {
+    width: 100%; background: transparent; border: none;
+    border-bottom: 1px solid transparent;
+    font-family: var(--font); font-size: 14px; font-weight: 500;
+    color: var(--navy); outline: none; padding: 3px 0;
+  }
+  .portfolio-name-input:hover { border-bottom-color: var(--cream-dark); }
+  .portfolio-name-input:focus { border-bottom-color: var(--gold); }
+  .portfolio-file { font-size: 11px; color: var(--text-muted); margin-top: 3px; font-weight: 300; }
+  .error-msg {
+    display: none; margin-top: 16px; padding: 14px 18px;
+    background: #fef2f2; border: 1px solid #fecaca;
+    border-left: 4px solid #ef4444; border-radius: var(--radius);
+    font-size: 13px; color: #991b1b;
+  }
+  .error-msg.visible { display: block; }
+  .warn-msg {
+    display: none; margin-top: 16px; padding: 14px 18px;
+    background: #fffbeb; border: 1px solid #fde68a;
+    border-left: 4px solid var(--gold); border-radius: var(--radius);
+    font-size: 13px; color: #7c5c15; line-height: 1.5;
+  }
+  .warn-msg.visible { display: block; }
+  .action-row { margin-top: 32px; display: flex; align-items: center; gap: 16px; }
+  .btn-split {
+    background: var(--navy); color: var(--white); border: none;
+    border-radius: var(--radius); padding: 16px 40px;
+    font-family: var(--font); font-size: 14px;
+    font-weight: 500; letter-spacing: 0.05em; cursor: pointer;
+    transition: all 0.2s ease; display: flex; align-items: center;
+    gap: 10px; position: relative; overflow: hidden;
+  }
+  .btn-split::after {
+    content: ''; position: absolute; bottom: 0; left: 0;
+    width: 100%; height: 3px; background: var(--gold);
+    transform: scaleX(0); transition: transform 0.2s ease; transform-origin: left;
+  }
+  .btn-split:hover:not(:disabled)::after { transform: scaleX(1); }
+  .btn-split:hover:not(:disabled) { background: var(--navy-mid); }
+  .btn-split:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-split svg { width: 16px; height: 16px; stroke: currentColor; }
+  .progress-area { display: none; margin-top: 32px; }
+  .progress-area.visible { display: block; }
+  .progress-bar-track {
+    height: 3px; background: var(--cream-dark);
+    border-radius: 2px; overflow: hidden; margin-bottom: 12px;
+  }
+  .progress-bar-fill {
+    height: 100%; background: var(--gold);
+    border-radius: 2px; transition: width 0.3s ease; width: 0%;
+  }
+  .progress-text { font-size: 13px; color: var(--text-muted); }
+  .results-area {
+    display: none; margin-top: 32px; padding: 24px;
+    background: var(--white); border: 1px solid var(--cream-dark);
+    border-left: 4px solid var(--success); border-radius: var(--radius);
+  }
+  .results-area.visible { display: block; }
+  .results-title { font-size: 17px; font-weight: 500; color: var(--navy); margin-bottom: 4px; }
+  .results-sub { font-size: 13px; color: var(--text-muted); margin-bottom: 20px; font-weight: 300; }
+  .result-files {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 8px; margin-bottom: 20px;
+  }
+  .result-file {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 13px; color: var(--navy);
+    padding: 8px 12px; background: var(--cream); border-radius: var(--radius);
+  }
+  .result-file svg { width: 14px; height: 14px; stroke: var(--success); flex-shrink: 0; }
+  .result-file span { word-break: break-word; }
+  .btn-download-all {
+    background: var(--gold); color: var(--navy); border: none;
+    border-radius: var(--radius); padding: 14px 32px;
+    font-family: var(--font); font-size: 14px;
+    font-weight: 500; cursor: pointer; transition: background 0.2s;
+    display: inline-flex; align-items: center; gap: 8px;
+  }
+  .btn-download-all:hover { background: var(--gold-light); }
+  .btn-download-all:disabled { opacity: 0.6; cursor: not-allowed; }
+  .btn-download-all svg { width: 16px; height: 16px; stroke: var(--navy); }
+  footer {
+    text-align: center; padding: 24px; font-size: 11px;
+    color: var(--text-muted); border-top: 1px solid var(--cream-dark);
+    letter-spacing: 0.05em; font-weight: 300;
+  }
+  @media (max-width: 600px) {
+    header { padding: 20px 24px; }
+    main { padding: 40px 20px; }
+    .config-row, .result-files { grid-template-columns: 1fr; }
+    .page-title { font-size: 27px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo-area">
+    <div class="logo-mark">
+      <span></span><span></span><span></span><span></span>
+    </div>
+    <span class="logo-text">PDF Factsheet Splitter</span>
+  </div>
+  <span class="header-tag">Runs in your browser</span>
+</header>
+<main>
+  <h1 class="page-title">Portfolio<br>Factsheet Splitter</h1>
+  <p class="page-subtitle">Upload a combined factsheet PDF. Portfolio names and page breaks are read from the document itself, so it works for any firm and any range. Check the names, adjust anything the document got wrong, then download the set as a ZIP.</p>
+
+  <div class="drop-zone" id="drop-zone">
+    <div class="drop-icon">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+        <polyline points="14 2 14 8 20 8"/>
+        <line x1="12" y1="18" x2="12" y2="12"/>
+        <line x1="9" y1="15" x2="12" y2="12"/>
+        <line x1="15" y1="15" x2="12" y2="12"/>
+      </svg>
+    </div>
+    <p class="drop-label">Drop your PDF here</p>
+    <p class="drop-hint">or <span id="browse-link">browse to upload</span></p>
+    <input type="file" id="file-input" accept=".pdf">
+  </div>
+
+  <div class="file-loaded" id="file-loaded">
+    <div class="file-icon">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+        <polyline points="14 2 14 8 20 8"/>
+      </svg>
+    </div>
+    <div class="file-meta">
+      <div class="file-name" id="file-name-display"></div>
+      <div class="file-size" id="file-size-display"></div>
+    </div>
+    <button class="file-clear" id="file-clear" title="Remove file">&#215;</button>
+  </div>
+
+  <div class="detecting" id="detecting">
+    <div class="spinner"></div>
+    <span id="detecting-text">Reading the document to find portfolio names...</span>
+  </div>
+
+  <div class="summary-badge" id="summary-badge">
+    <div class="summary-icon">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="20 6 9 17 4 12"/>
+      </svg>
+    </div>
+    <div class="summary-info">
+      <div class="summary-label">Document Read</div>
+      <div class="summary-value" id="summary-value"></div>
+      <div class="summary-note" id="summary-note"></div>
+    </div>
+  </div>
+
+  <div class="config-row">
+    <div class="config-group">
+      <label for="mode-select">Split Method</label>
+      <select id="mode-select">
+        <option value="auto">Detected names</option>
+        <option value="fixed">Fixed pages per portfolio</option>
+      </select>
+    </div>
+    <div class="config-group hidden" id="pages-per-group">
+      <label for="pages-per">Pages Per Portfolio</label>
+      <input type="number" id="pages-per" value="3" min="1" max="20">
+    </div>
+    <div class="config-group">
+      <label for="month-label">Month Label</label>
+      <input type="text" id="month-label" placeholder="e.g. July">
+    </div>
+  </div>
+
+  <div class="warn-msg" id="warn-msg"></div>
+
+  <div class="portfolios-preview" id="portfolios-preview">
+    <div class="preview-head">
+      <p class="preview-label">Portfolios Found</p>
+      <div>
+        <span class="preview-hint">Click any name to edit. </span>
+        <button class="btn-text" id="btn-reset-names">Reset to detected names</button>
+      </div>
+    </div>
+    <div id="portfolio-list"></div>
+  </div>
+
+  <div class="error-msg" id="error-msg"></div>
+
+  <div class="action-row">
+    <button class="btn-split" id="btn-split" disabled>
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="12" y1="5" x2="12" y2="19"/>
+        <line x1="5" y1="12" x2="19" y2="12"/>
+      </svg>
+      Split &amp; Download
+    </button>
+  </div>
+
+  <div class="progress-area" id="progress-area">
+    <div class="progress-bar-track">
+      <div class="progress-bar-fill" id="progress-fill"></div>
+    </div>
+    <p class="progress-text" id="progress-text">Processing...</p>
+  </div>
+
+  <div class="results-area" id="results-area">
+    <p class="results-title">Split Complete</p>
+    <p class="results-sub" id="results-sub"></p>
+    <div class="result-files" id="result-files"></div>
+    <button class="btn-download-all" id="btn-download-all">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+        <polyline points="7 10 12 15 17 10"/>
+        <line x1="12" y1="15" x2="12" y2="3"/>
+      </svg>
+      Download All as ZIP
+    </button>
+  </div>
+</main>
+<footer>Open source under the MIT licence. Your PDF never leaves your browser.</footer>
+
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+/* ------------------------------------------------------------------
+   Detection engine
+   No portfolio names, ranges or firms are hardcoded. Everything is
+   read from the PDF text layer.
+   ------------------------------------------------------------------ */
+
+const MONTHS = ['January','February','March','April','May','June',
+                'July','August','September','October','November','December'];
+
+/* Words that are document furniture rather than a portfolio name. */
+const NOISE_PATTERNS = [
+  /\bpartnerships?\b/gi,
+  /\binvestment management( limited| ltd)?\b/gi,
+  /\bdiscretionary fund manager\b/gi,
+  /\bmodel portfolio service\b/gi,
+  /\bmps\b/gi,
+  /\bfact\s?sheet\b/gi,
+  /\bmonthly (report|update|factsheet)\b/gi,
+  /\bas at\b[\s\S]*$/gi,
+  /\bquarter(ly)? (report|update)\b/gi,
+  /\b(\d{1,2}\s*)?(st|nd|rd|th)?\s*(january|february|march|april|may|june|july|august|september|october|november|december)\s*(\d{4})?\b/gi,
+  /\bQ[1-4]\s*\d{2,4}\b/gi,
+  /\b\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}\b/g,
+  /\bpage \d+( of \d+)?\b/gi
+];
+
+function normaliseKey(s) {
+  return s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+function cleanName(raw) {
+  let s = ' ' + raw + ' ';
+  NOISE_PATTERNS.forEach(function (p) { s = s.replace(p, ' '); });
+  s = s.replace(/[|•·–—]+/g, ' ')
+       .replace(/\s{2,}/g, ' ')
+       .replace(/^[\s\-:,.]+|[\s\-:,.]+$/g, '')
+       .trim();
+  /* Only drop the word "Portfolio" if something meaningful survives. */
+  var withoutPortfolio = s.replace(/\bportfolios?\b/gi, '').replace(/\s{2,}/g, ' ').trim();
+  if (withoutPortfolio.length >= 3 && /[a-z]/i.test(withoutPortfolio)) s = withoutPortfolio;
+  if (s.length < 2 || !/[a-z]/i.test(s)) s = raw.trim();
+  /* Title case only if the source was fully upper case. */
+  if (s === s.toUpperCase()) {
+    s = s.toLowerCase().replace(/(^|\s|\()([a-z])/g, function (m, a, b) { return a + b.toUpperCase(); });
+  }
+  return s.replace(/\s{2,}/g, ' ').trim();
+}
+
+function safeFileSegment(s) {
+  return s.replace(/[\/\\:*?"<>|]+/g, '-').replace(/\s{2,}/g, ' ').trim();
+}
+
+/* Group text items into visual lines, carrying the largest font size on each line. */
+function buildLines(items, pageHeight) {
+  var rows = {};
+  items.forEach(function (it) {
+    var str = (it.str || '').replace(/\s+/g, ' ').trim();
+    if (!str) return;
+    var t = it.transform || [1, 0, 0, 1, 0, 0];
+    var size = Math.hypot(t[2], t[3]) || it.height || 0;
+    var x = t[4], y = t[5];
+    var key = Math.round(y / 2) * 2;
+    if (!rows[key]) rows[key] = { y: y, parts: [], size: 0 };
+    rows[key].parts.push({ x: x, str: str });
+    if (size > rows[key].size) rows[key].size = size;
+  });
+  return Object.keys(rows).map(function (k) {
+    var r = rows[k];
+    r.parts.sort(function (a, b) { return a.x - b.x; });
+    var text = r.parts.map(function (p) { return p.str; }).join(' ').replace(/\s{2,}/g, ' ').trim();
+    return { text: text, size: r.size, y: r.y, relY: pageHeight ? r.y / pageHeight : 0 };
+  }).filter(function (l) { return l.text.length > 0; })
+    .sort(function (a, b) { return b.y - a.y; });
+}
+
+function median(nums) {
+  if (!nums.length) return 0;
+  var s = nums.slice().sort(function (a, b) { return a - b; });
+  var m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+async function analyseDocument(arrayBuffer) {
+  var pdf = await pdfjsLib.getDocument({ data: arrayBuffer.slice(0) }).promise;
+  var pageCount = pdf.numPages;
+  var pages = [];
+  for (var p = 1; p <= pageCount; p++) {
+    var page = await pdf.getPage(p);
+    var vp = page.getViewport({ scale: 1 });
+    var tc = await page.getTextContent();
+    var lines = buildLines(tc.items, vp.height);
+    pages.push({
+      num: p,
+      lines: lines,
+      text: lines.map(function (l) { return l.text; }).join(' \n ')
+    });
+  }
+
+  /* Lines repeated across most pages are headers, footers or disclaimers. */
+  var freq = {};
+  pages.forEach(function (pg) {
+    var seen = {};
+    pg.lines.forEach(function (l) {
+      var k = normaliseKey(l.text);
+      if (!k || seen[k]) return;
+      seen[k] = true;
+      freq[k] = (freq[k] || 0) + 1;
+    });
+  });
+  var boilerplateCutoff = pageCount >= 4 ? Math.ceil(pageCount * 0.6) : pageCount;
+
+  /* Pick the title on each page: biggest non boilerplate line in the top third. */
+  pages.forEach(function (pg) {
+    var sizes = pg.lines.map(function (l) { return l.size; });
+    var med = median(sizes);
+    var candidates = pg.lines.filter(function (l) {
+      if (l.relY < 0.62) return false;
+      if (l.text.length < 2 || l.text.length > 90) return false;
+      if (!/[a-z]/i.test(l.text)) return false;
+      if (/^(page\b|www\.|http)/i.test(l.text)) return false;
+      var k = normaliseKey(l.text);
+      if (freq[k] >= boilerplateCutoff && pageCount >= 4) return false;
+      return l.size >= Math.max(med * 1.15, med + 0.5);
+    });
+    candidates.sort(function (a, b) {
+      if (Math.abs(b.size - a.size) > 0.4) return b.size - a.size;
+      return b.y - a.y;
+    });
+    pg.rawTitle = candidates.length ? candidates[0].text : null;
+    pg.titleKey = pg.rawTitle ? normaliseKey(pg.rawTitle) : null;
+  });
+
+  /* A heading that recurs in several places in the document is a section
+     heading, not a portfolio name. Portfolio names appear in one run only,
+     so anything with two or more runs is demoted and the pages under it
+     fall back to the heading above them. */
+  function countRuns() {
+    var runs = {}, lastKey = null;
+    pages.forEach(function (pg) {
+      if (!pg.titleKey) return;
+      if (pg.titleKey !== lastKey) runs[pg.titleKey] = (runs[pg.titleKey] || 0) + 1;
+      lastKey = pg.titleKey;
+    });
+    return runs;
+  }
+  var runCounts = countRuns();
+  var recurring = Object.keys(runCounts).filter(function (k) { return runCounts[k] >= 2; });
+  var singles = Object.keys(runCounts).filter(function (k) { return runCounts[k] < 2; });
+  if (recurring.length && singles.length) {
+    pages.forEach(function (pg) {
+      if (pg.titleKey && recurring.indexOf(pg.titleKey) !== -1) {
+        pg.titleKey = null;
+        pg.rawTitle = null;
+      }
+    });
+  }
+
+  /* Consecutive pages sharing a title form one factsheet. Untitled pages
+     are continuation pages and attach to the factsheet before them. */
+  var segments = [];
+  pages.forEach(function (pg) {
+    var last = segments[segments.length - 1];
+    if (pg.titleKey && (!last || last.titleKey !== pg.titleKey)) {
+      segments.push({
+        titleKey: pg.titleKey,
+        rawTitle: pg.rawTitle,
+        name: cleanName(pg.rawTitle),
+        start: pg.num,
+        end: pg.num
+      });
+    } else if (last) {
+      last.end = pg.num;
+    } else {
+      segments.push({ titleKey: null, rawTitle: null, name: '', start: pg.num, end: pg.num });
+    }
+  });
+  segments.forEach(function (s, i) {
+    if (!s.name) s.name = 'Portfolio ' + (i + 1);
+  });
+
+  /* Month and year, read from the document. */
+  var allText = pages.map(function (pg) { return pg.text; }).join(' ');
+  var monthHits = {}, yearHits = {};
+  var re = new RegExp('\\b(' + MONTHS.join('|') + ')\\b\\s*(\\d{4})?', 'gi');
+  var m;
+  while ((m = re.exec(allText)) !== null) {
+    var mn = m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase();
+    monthHits[mn] = (monthHits[mn] || 0) + 1;
+    if (m[2]) yearHits[m[2]] = (yearHits[m[2]] || 0) + 1;
+  }
+  function topKey(obj) {
+    return Object.keys(obj).sort(function (a, b) { return obj[b] - obj[a]; })[0] || null;
+  }
+
+  var sizes = segments.map(function (s) { return s.end - s.start + 1; });
+  return {
+    pageCount: pageCount,
+    segments: segments,
+    titledPages: pages.filter(function (pg) { return pg.titleKey; }).length,
+    month: topKey(monthHits),
+    year: topKey(yearHits),
+    uniformSize: sizes.length ? sizes.every(function (n) { return n === sizes[0]; }) : false,
+    commonSize: sizes.length ? median(sizes) : 0
+  };
+}
+
+/* ------------------------------------------------------------------
+   State and UI
+   ------------------------------------------------------------------ */
+
+var currentFile = null, currentArrayBuffer = null;
+var analysis = null, rows = [], splitResults = [];
+var warnState = { fallback: null, remainder: null, uneven: null };
+
+var dropZone        = document.getElementById('drop-zone');
+var fileInput       = document.getElementById('file-input');
+var browseLink      = document.getElementById('browse-link');
+var fileLoaded      = document.getElementById('file-loaded');
+var fileNameDisplay = document.getElementById('file-name-display');
+var fileSizeDisplay = document.getElementById('file-size-display');
+var fileClear       = document.getElementById('file-clear');
+var detectingEl     = document.getElementById('detecting');
+var summaryBadge    = document.getElementById('summary-badge');
+var summaryValueEl  = document.getElementById('summary-value');
+var summaryNoteEl   = document.getElementById('summary-note');
+var modeSelect      = document.getElementById('mode-select');
+var pagesPerGroup   = document.getElementById('pages-per-group');
+var pagesPerInput   = document.getElementById('pages-per');
+var monthLabelInput = document.getElementById('month-label');
+var portfoliosPreview = document.getElementById('portfolios-preview');
+var portfolioList   = document.getElementById('portfolio-list');
+var btnResetNames   = document.getElementById('btn-reset-names');
+var warnMsg         = document.getElementById('warn-msg');
+var errorMsg        = document.getElementById('error-msg');
+var btnSplit        = document.getElementById('btn-split');
+var progressArea    = document.getElementById('progress-area');
+var progressFill    = document.getElementById('progress-fill');
+var progressText    = document.getElementById('progress-text');
+var resultsArea     = document.getElementById('results-area');
+var resultFiles     = document.getElementById('result-files');
+var resultsSub      = document.getElementById('results-sub');
+var btnDownloadAll  = document.getElementById('btn-download-all');
+
+dropZone.addEventListener('dragover', function (e) { e.preventDefault(); dropZone.classList.add('drag-over'); });
+dropZone.addEventListener('dragleave', function () { dropZone.classList.remove('drag-over'); });
+dropZone.addEventListener('drop', function (e) {
+  e.preventDefault(); dropZone.classList.remove('drag-over');
+  if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+});
+dropZone.addEventListener('click', function () { fileInput.click(); });
+browseLink.addEventListener('click', function (e) { e.stopPropagation(); fileInput.click(); });
+fileInput.addEventListener('change', function () { if (fileInput.files[0]) handleFile(fileInput.files[0]); });
+fileClear.addEventListener('click', clearFile);
+monthLabelInput.addEventListener('input', renderRows);
+pagesPerInput.addEventListener('input', function () { buildRows(); });
+modeSelect.addEventListener('change', function () {
+  pagesPerGroup.classList.toggle('hidden', modeSelect.value !== 'fixed');
+  buildRows();
+});
+btnResetNames.addEventListener('click', function () { buildRows(); });
+
+function formatSize(bytes) {
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+  return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+}
+
+async function handleFile(file) {
+  if (!file.name.toLowerCase().endsWith('.pdf')) { showError('Please upload a PDF file.'); return; }
+  hideError(); clearWarns(); resetResults();
+  currentFile = file;
+  fileNameDisplay.textContent = file.name;
+  fileSizeDisplay.textContent = formatSize(file.size);
+  fileLoaded.classList.add('visible');
+  summaryBadge.classList.remove('visible');
+  portfoliosPreview.classList.remove('visible');
+  btnSplit.disabled = true;
+  detectingEl.classList.add('visible');
+
+  try {
+    currentArrayBuffer = await file.arrayBuffer();
+    analysis = await analyseDocument(currentArrayBuffer);
+    detectingEl.classList.remove('visible');
+
+    if (analysis.month) monthLabelInput.value = analysis.month;
+
+    var segs = analysis.segments;
+    var reliable = segs.length >= 2 && analysis.titledPages >= 2;
+    if (!reliable) {
+      modeSelect.value = 'fixed';
+      pagesPerGroup.classList.remove('hidden');
+      warnState.fallback = 'No portfolio names could be read from this PDF. The text layer may be missing, or every page carries the same heading. Fixed page splitting is switched on, so set the pages per portfolio and type the names yourself.';
+    } else {
+      modeSelect.value = 'auto';
+      pagesPerGroup.classList.add('hidden');
+      if (analysis.uniformSize) pagesPerInput.value = analysis.commonSize;
+    }
+
+    summaryValueEl.textContent = segs.length + ' portfolio' + (segs.length === 1 ? '' : 's') +
+      ' across ' + analysis.pageCount + ' page' + (analysis.pageCount === 1 ? '' : 's');
+    summaryNoteEl.textContent = reliable
+      ? 'Names read from the document headings' + (analysis.month ? ', dated ' + analysis.month + (analysis.year ? ' ' + analysis.year : '') : '')
+      : 'Names could not be read, fixed page splitting in use';
+    summaryBadge.classList.add('visible');
+
+    buildRows();
+    btnSplit.disabled = false;
+  } catch (err) {
+    detectingEl.classList.remove('visible');
+    showError('Could not read PDF: ' + (err && err.message ? err.message : err));
+  }
+}
+
+function buildRows() {
+  if (!analysis) return;
+  if (modeSelect.value === 'fixed') {
+    var per = Math.max(1, parseInt(pagesPerInput.value, 10) || 1);
+    var count = Math.floor(analysis.pageCount / per);
+    var remainder = analysis.pageCount % per;
+    rows = [];
+    for (var i = 0; i < count; i++) {
+      var start = i * per + 1;
+      var end = start + per - 1;
+      var detected = detectedNameForRange(start, end);
+      rows.push({ name: detected || ('Portfolio ' + (i + 1)), start: start, end: end, detected: !!detected });
+    }
+    warnState.uneven = null;
+    warnState.remainder = remainder > 0
+      ? remainder + ' trailing page' + (remainder > 1 ? 's' : '') + ' will not be included, they do not make a full set of ' + per + '.'
+      : null;
+  } else {
+    rows = analysis.segments.map(function (s) {
+      return { name: s.name, start: s.start, end: s.end, detected: !!s.titleKey };
+    });
+    warnState.remainder = null;
+    var lengths = rows.map(function (r) { return r.end - r.start + 1; });
+    var min = Math.min.apply(null, lengths), max = Math.max.apply(null, lengths);
+    warnState.uneven = (rows.length > 1 && min !== max)
+      ? 'Factsheet lengths vary between ' + min + ' and ' + max + ' pages. That is normal for some documents, but check the page ranges before splitting.'
+      : null;
+  }
+  renderWarn();
+  renderRows();
+}
+
+function detectedNameForRange(start, end) {
+  var hit = analysis.segments.filter(function (s) { return s.start >= start && s.start <= end && s.titleKey; })[0];
+  return hit ? hit.name : null;
+}
+
+function buildFileName(name, month) {
+  var clean = safeFileSegment(name || 'Portfolio');
+  var m = safeFileSegment(monthLabelInput.value.trim());
+  return m ? clean + ' - ' + m + ' Factsheet.pdf' : clean + ' Factsheet.pdf';
+}
+
+function renderRows() {
+  portfolioList.innerHTML = '';
+  rows.forEach(function (r, idx) {
+    var row = document.createElement('div');
+    row.className = 'portfolio-row' + (r.detected ? '' : ' flagged');
+    var pages = document.createElement('div');
+    pages.className = 'portfolio-pages';
+    pages.textContent = r.start === r.end ? 'p.' + r.start : 'p.' + r.start + '–' + r.end;
+    var wrap = document.createElement('div');
+    var input = document.createElement('input');
+    input.className = 'portfolio-name-input';
+    input.type = 'text';
+    input.value = r.name;
+    input.setAttribute('aria-label', 'Portfolio name for pages ' + r.start + ' to ' + r.end);
+    var fileLine = document.createElement('div');
+    fileLine.className = 'portfolio-file';
+    fileLine.textContent = buildFileName(r.name);
+    input.addEventListener('input', function () {
+      rows[idx].name = input.value;
+      fileLine.textContent = buildFileName(input.value);
+    });
+    wrap.appendChild(input);
+    wrap.appendChild(fileLine);
+    row.appendChild(pages);
+    row.appendChild(wrap);
+    portfolioList.appendChild(row);
+  });
+  portfoliosPreview.classList.add('visible');
+}
+
+function clearFile() {
+  currentFile = null; currentArrayBuffer = null; analysis = null; rows = [];
+  fileInput.value = '';
+  fileLoaded.classList.remove('visible');
+  detectingEl.classList.remove('visible');
+  summaryBadge.classList.remove('visible');
+  portfoliosPreview.classList.remove('visible');
+  portfolioList.innerHTML = '';
+  btnSplit.disabled = true;
+  modeSelect.value = 'auto';
+  pagesPerGroup.classList.add('hidden');
+  monthLabelInput.value = '';
+  resetResults(); hideError(); clearWarns();
+}
+
+function resetResults() {
+  splitResults = [];
+  resultsArea.classList.remove('visible');
+  progressArea.classList.remove('visible');
+  progressFill.style.width = '0%';
+}
+
+function showError(msg) { errorMsg.textContent = msg; errorMsg.classList.add('visible'); }
+function hideError() { errorMsg.classList.remove('visible'); }
+function renderWarn() {
+  var msgs = [warnState.fallback, warnState.remainder, warnState.uneven].filter(Boolean);
+  if (!msgs.length) { warnMsg.classList.remove('visible'); warnMsg.textContent = ''; return; }
+  warnMsg.textContent = msgs.join(' ');
+  warnMsg.classList.add('visible');
+}
+function clearWarns() { warnState = { fallback: null, remainder: null, uneven: null }; renderWarn(); }
+
+btnSplit.addEventListener('click', async function () {
+  if (!currentArrayBuffer || !rows.length) return;
+  hideError(); resetResults();
+  progressArea.classList.add('visible');
+  btnSplit.disabled = true;
+  try {
+    var srcPdf = await PDFLib.PDFDocument.load(currentArrayBuffer.slice(0));
+    var total = srcPdf.getPageCount();
+    var used = {};
+    splitResults = [];
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      var name = buildFileName(r.name);
+      if (used[name.toLowerCase()]) {
+        used[name.toLowerCase()]++;
+        name = name.replace(/\.pdf$/i, '') + ' (' + used[name.toLowerCase()] + ').pdf';
+      } else {
+        used[name.toLowerCase()] = 1;
+      }
+      progressFill.style.width = Math.round((i / rows.length) * 100) + '%';
+      progressText.textContent = 'Splitting ' + r.name + '...';
+      var indices = [];
+      for (var p = r.start; p <= r.end && p <= total; p++) indices.push(p - 1);
+      if (!indices.length) continue;
+      var newPdf = await PDFLib.PDFDocument.create();
+      var copied = await newPdf.copyPages(srcPdf, indices);
+      copied.forEach(function (pg) { newPdf.addPage(pg); });
+      splitResults.push({ name: name, bytes: await newPdf.save() });
+    }
+    if (!splitResults.length) throw new Error('Nothing to split. Check the page ranges.');
+
+    progressFill.style.width = '100%';
+    progressText.textContent = 'Complete.';
+    resultFiles.innerHTML = '';
+    splitResults.forEach(function (r) {
+      var item = document.createElement('div');
+      item.className = 'result-file';
+      item.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg><span></span>';
+      item.querySelector('span').textContent = r.name;
+      resultFiles.appendChild(item);
+    });
+    var month = monthLabelInput.value.trim();
+    resultsSub.textContent = splitResults.length + ' factsheet' + (splitResults.length === 1 ? '' : 's') +
+      ' ready' + (month ? ', ' + month : '') + '.';
+    resultsArea.classList.add('visible');
+    btnSplit.disabled = false;
+  } catch (err) {
+    progressArea.classList.remove('visible');
+    showError((err && err.message) ? err.message : 'Something went wrong. Please try again.');
+    btnSplit.disabled = false;
+  }
+});
+
+btnDownloadAll.addEventListener('click', async function () {
+  if (!splitResults.length) return;
+  var original = btnDownloadAll.innerHTML;
+  btnDownloadAll.textContent = 'Preparing ZIP...';
+  btnDownloadAll.disabled = true;
+  try {
+    var zip = new JSZip();
+    splitResults.forEach(function (r) { zip.file(r.name, r.bytes); });
+    var month = safeFileSegment(monthLabelInput.value.trim());
+    var blob = await zip.generateAsync({ type: 'blob' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = month ? 'Factsheets - ' + month + '.zip' : 'Factsheets.zip';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+  } catch (err) {
+    showError('Could not build the ZIP: ' + ((err && err.message) ? err.message : err));
+  }
+  btnDownloadAll.innerHTML = original;
+  btnDownloadAll.disabled = false;
+});
+</script>
+</body>
+</html>
